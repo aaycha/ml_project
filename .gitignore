@@ -3,3 +3,6 @@ __pycache__/
 *.pkl
 diabetic_data.csv
 .pytest_cache/
+api.log
+uvicorn.log
+nohup.out

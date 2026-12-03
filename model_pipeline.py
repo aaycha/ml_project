@@ -48,6 +48,9 @@ COLONNES_A_SUPPRIMER = [
     "patient_nbr",
 ]
 
+# LabelEncoder trie les classes par ordre alphabétique : Ch -> 0, No -> 1
+LABELS_CIBLE = {0: "Ch", 1: "No"}
+
 
 def prepare_data(
     data_path: str,
@@ -217,6 +220,24 @@ def evaluate_model(
     print(confusion_matrix(y_test, y_pred))
 
     return metrics
+
+
+def predict_model(model: Pipeline, features: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Prédit la classe (Ch / No) pour un patient décrit par un dictionnaire.
+
+    Cette fonction est exposée par l'API REST (app.py, route /predict).
+    """
+    X = pd.DataFrame([features])
+    pred = int(model.predict(X)[0])
+    proba = model.predict_proba(X)[0]
+    return {
+        "prediction": pred,
+        "label": LABELS_CIBLE[pred],
+        "probabilites": {
+            LABELS_CIBLE[i]: round(float(p), 4) for i, p in enumerate(proba)
+        },
+    }
 
 
 def save_model(

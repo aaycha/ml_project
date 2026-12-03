@@ -7,6 +7,7 @@ from pipeline_prefect import (
     evaluate_flow,
     code_flow,
     install_flow,
+    api_flow,
 )
 
 if __name__ == "__main__":
@@ -28,5 +29,9 @@ if __name__ == "__main__":
         ),
         install_flow.to_deployment(
             name="ml-pipeline-install", tags=["setup", "mlops"]
+        ),
+        # API FastAPI : lancement manuel uniquement (pas de cron)
+        api_flow.to_deployment(
+            name="ml-pipeline-api", tags=["api", "mlops"]
         ),
     )

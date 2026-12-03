@@ -6,6 +6,7 @@ Utilisation :
     python pipeline_prefect.py --flow evaluate
     python pipeline_prefect.py --flow code
     python pipeline_prefect.py --flow install
+    python pipeline_prefect.py --flow api
 """
 
 import argparse
@@ -153,6 +154,26 @@ def evaluate_model_task(model, X_test, y_test):
     return evaluate_model(model, X_test, y_test)
 
 
+# ------------------------------- TASK (API) -------------------------------
+@task(name="Lancer l'API FastAPI")
+def launch_api(host: str = "0.0.0.0", port: int = 8000):
+    logger = get_run_logger()
+    logger.info(
+        "API disponible sur http://127.0.0.1:%s/docs (Ctrl+C pour arrêter)", port
+    )
+    cmd = [
+        sys.executable,
+        "-m",
+        "uvicorn",
+        "app:app",
+        "--host",
+        host,
+        "--port",
+        str(port),
+    ]
+    subprocess.run(cmd, check=False)
+
+
 # ------------------------------- FLOWS -------------------------------
 @flow(name="install")
 def install_flow():
@@ -201,6 +222,12 @@ def all_flow(data_path: str = DEFAULT_DATA, model_path: str = DEFAULT_MODEL):
     evaluate_model_task(model, X_test, y_test)
 
 
+@flow(name="api")
+def api_flow():
+    """Lancement de l'API FastAPI."""
+    launch_api()
+
+
 # ------------------------------- SCRIPT -------------------------------
 FLOWS = {
     "all": all_flow,
@@ -209,6 +236,7 @@ FLOWS = {
     "evaluate": evaluate_flow,
     "code": code_flow,
     "install": install_flow,
+    "api": api_flow,
 }
 
 

@@ -1,9 +1,12 @@
 bandit==1.9.4
 black==26.10.1
+fastapi==0.150.0
 flake8==7.5.0
 joblib==1.6.0
 numpy==2.5.4
 pandas==3.1.1
 prefect==3.9.5
+pydantic==2.14.3
 pytest==9.2.0
 scikit-learn==1.9.1
+uvicorn==0.54.0
