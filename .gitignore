@@ -6,3 +6,9 @@ diabetic_data.csv
 api.log
 uvicorn.log
 nohup.out
+mlflow.db
+mlruns/
+mlartifacts/
+mlflow.db
+mlruns/
+mlartifacts/

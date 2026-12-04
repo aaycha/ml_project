@@ -1,10 +1,14 @@
+import os
 from pathlib import Path
 from typing import Dict, Tuple, Any
 
 import joblib
+import mlflow
+import mlflow.sklearn
 import numpy as np
 import pandas as pd
 
+from mlflow.models import infer_signature
 from sklearn.compose import ColumnTransformer
 from sklearn.preprocessing import OrdinalEncoder, StandardScaler, LabelEncoder
 from sklearn.impute import SimpleImputer
@@ -21,6 +25,62 @@ from sklearn.metrics import (
     confusion_matrix,
 )
 
+# ----------------------------- Configuration MLflow -----------------------------
+# Backend SQLite (étape 03) : l'interface doit utiliser la même base.
+MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db")
+MLFLOW_EXPERIMENT = "diabetes_adaboost"
+
+
+def setup_mlflow() -> None:
+    """Configure MLflow : base de suivi et nom de l'expérience."""
+    mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
+    mlflow.set_experiment(MLFLOW_EXPERIMENT)
+
+
+def _start_run(model: Pipeline = None, run_name: str = "run"):
+    """Reprend le run d'entraînement du modèle s'il existe, sinon en crée un."""
+    setup_mlflow()
+    run_id = getattr(model, "mlflow_run_id", None)
+    if run_id:
+        try:
+            return mlflow.start_run(run_id=run_id)
+        except Exception:
+            pass  # run introuvable (base supprimée) : on en crée un nouveau
+    return mlflow.start_run(run_name=run_name)
+
+
+def _log_sklearn_model(model: Pipeline, X_example: pd.DataFrame) -> None:
+    """
+    Enregistre le modèle dans MLflow (compatible MLflow 2 et 3).
+
+    Le format cloudpickle est utilisé car le format skops par défaut de
+    MLflow 3 refuse les arbres de décision d'AdaBoost (types non approuvés).
+    """
+    # Colonnes numériques en float : évite l'avertissement sur les entiers
+    # et les erreurs de schéma si une valeur manque à l'inférence.
+    numeric_cols = X_example.select_dtypes(include=["number"]).columns
+    X_example = X_example.astype({col: "float64" for col in numeric_cols})
+
+    signature = infer_signature(X_example, model.predict(X_example))
+    try:
+        mlflow.sklearn.log_model(
+            model,
+            name="model",
+            signature=signature,
+            input_example=X_example,
+            serialization_format=mlflow.sklearn.SERIALIZATION_FORMAT_CLOUDPICKLE,
+        )
+    except TypeError:
+        mlflow.sklearn.log_model(
+            model,
+            artifact_path="model",
+            signature=signature,
+            input_example=X_example,
+            serialization_format=mlflow.sklearn.SERIALIZATION_FORMAT_CLOUDPICKLE,
+        )
+
+
+# ----------------------------- Données et modèle -----------------------------
 # Variables finales retenues dans le notebook (sélection d'au moins deux méthodes).
 FEATURES_FINALES = [
     "diabetesMed",
@@ -130,12 +190,15 @@ def train_model(
     X_train: pd.DataFrame,
     y_train: pd.Series,
     random_state: int = 42,
+    n_estimators: int = 100,
+    learning_rate: float = 0.1,
 ) -> Pipeline:
     """
-    Entraîne le modèle AdaBoost.
+    Entraîne le modèle AdaBoost et suit l'exécution avec MLflow.
 
     Le prétraitement est placé dans un Pipeline : les imputations, la
     standardisation et l'OrdinalEncoder sont appris uniquement sur Train.
+    MLflow enregistre les hyperparamètres, la métrique d'entraînement et le modèle.
     """
     numeric_features = X_train.select_dtypes(include=["number"]).columns.tolist()
     categorical_features = [
@@ -176,16 +239,35 @@ def train_model(
             (
                 "classification",
                 AdaBoostClassifier(
-                    n_estimators=100,
-                    learning_rate=0.1,
+                    n_estimators=n_estimators,
+                    learning_rate=learning_rate,
                     random_state=random_state,
                 ),
             ),
         ]
     )
 
-    model.fit(X_train, y_train)
+    setup_mlflow()
+    with mlflow.start_run(run_name="adaboost_training") as run:
+        # Hyperparamètres et informations sur les données
+        mlflow.log_param("model_type", "AdaBoostClassifier")
+        mlflow.log_param("n_estimators", n_estimators)
+        mlflow.log_param("learning_rate", learning_rate)
+        mlflow.log_param("random_state", random_state)
+        mlflow.log_param("n_features", X_train.shape[1])
+        mlflow.log_param("n_train_samples", X_train.shape[0])
+
+        model.fit(X_train, y_train)
+
+        # Métrique d'entraînement et enregistrement du modèle
+        mlflow.log_metric("train_accuracy", model.score(X_train, y_train))
+        _log_sklearn_model(model, X_train.head(5))
+
+        # Permet de retrouver ce run lors de l'évaluation
+        model.mlflow_run_id = run.info.run_id
+
     print("Entraînement AdaBoost terminé.")
+    print("Run MLflow :", model.mlflow_run_id)
     return model
 
 
@@ -198,6 +280,7 @@ def evaluate_model(
     Évalue le modèle et retourne les principales métriques.
 
     Les métriques sont : Accuracy, Precision, Recall, F1-score et ROC-AUC.
+    Elles sont aussi enregistrées dans MLflow.
     """
     y_pred = model.predict(X_test)
     y_proba = model.predict_proba(X_test)[:, 1]
@@ -209,15 +292,21 @@ def evaluate_model(
         "f1_score": f1_score(y_test, y_pred, zero_division=0),
         "roc_auc": roc_auc_score(y_test, y_proba),
     }
+    report = classification_report(y_test, y_pred, zero_division=0)
 
     print("\n========== ÉVALUATION DU MODÈLE ==========")
     for name, value in metrics.items():
         print(f"{name:12s}: {value:.4f}")
 
     print("\nRapport de classification :")
-    print(classification_report(y_test, y_pred, zero_division=0))
+    print(report)
     print("Matrice de confusion :")
     print(confusion_matrix(y_test, y_pred))
+
+    with _start_run(model, run_name="adaboost_evaluation"):
+        for name, value in metrics.items():
+            mlflow.log_metric(name, float(value))
+        mlflow.log_text(report, "classification_report.txt")
 
     return metrics
 
@@ -244,11 +333,15 @@ def save_model(
     model: Pipeline,
     model_path: str = "modele_adaboost_diabete.pkl",
 ) -> None:
-    """Sauvegarde le pipeline complet avec joblib."""
+    """Sauvegarde le pipeline complet avec joblib (et l'enregistre dans MLflow)."""
     path = Path(model_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(model, path)
     print(f"Modèle sauvegardé : {path.resolve()}")
+
+    if getattr(model, "mlflow_run_id", None):
+        with _start_run(model):
+            mlflow.log_artifact(str(path), artifact_path="saved_model")
 
 
 def load_model(model_path: str = "modele_adaboost_diabete.pkl") -> Pipeline:

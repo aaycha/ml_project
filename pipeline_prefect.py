@@ -1,4 +1,4 @@
-"""Pipeline Prefect - Atelier 3 (MLOps).
+"""Pipeline Prefect - Ateliers 3, 4 et 5 (MLOps).
 
 Utilisation :
     python pipeline_prefect.py --flow all
@@ -7,6 +7,7 @@ Utilisation :
     python pipeline_prefect.py --flow code
     python pipeline_prefect.py --flow install
     python pipeline_prefect.py --flow api
+    python pipeline_prefect.py --flow mlflow
 """
 
 import argparse
@@ -17,6 +18,7 @@ from pathlib import Path
 from prefect import flow, task, get_run_logger
 
 from model_pipeline import (
+    MLFLOW_TRACKING_URI,
     prepare_data,
     train_model,
     evaluate_model,
@@ -174,6 +176,26 @@ def launch_api(host: str = "0.0.0.0", port: int = 8000):
     subprocess.run(cmd, check=False)
 
 
+# ------------------------------- TASK (MLflow) -------------------------------
+@task(name="Lancer l'interface MLflow")
+def launch_mlflow_ui(host: str = "0.0.0.0", port: int = 5000):
+    logger = get_run_logger()
+    logger.info("MLflow UI sur http://127.0.0.1:%s (Ctrl+C pour arrêter)", port)
+    cmd = [
+        sys.executable,
+        "-m",
+        "mlflow",
+        "ui",
+        "--backend-store-uri",
+        MLFLOW_TRACKING_URI,
+        "--host",
+        host,
+        "--port",
+        str(port),
+    ]
+    subprocess.run(cmd, check=False)
+
+
 # ------------------------------- FLOWS -------------------------------
 @flow(name="install")
 def install_flow():
@@ -228,6 +250,12 @@ def api_flow():
     launch_api()
 
 
+@flow(name="mlflow")
+def mlflow_flow():
+    """Lancement de l'interface MLflow."""
+    launch_mlflow_ui()
+
+
 # ------------------------------- SCRIPT -------------------------------
 FLOWS = {
     "all": all_flow,
@@ -237,6 +265,7 @@ FLOWS = {
     "code": code_flow,
     "install": install_flow,
     "api": api_flow,
+    "mlflow": mlflow_flow,
 }
 
 
