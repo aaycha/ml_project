@@ -9,6 +9,7 @@ from pipeline_prefect import (
     install_flow,
     api_flow,
     mlflow_flow,
+    cd_flow,
 )
 
 if __name__ == "__main__":
@@ -31,12 +32,15 @@ if __name__ == "__main__":
         install_flow.to_deployment(
             name="ml-pipeline-install", tags=["setup", "mlops"]
         ),
-        # API FastAPI : lancement manuel uniquement (pas de cron)
+        # API FastAPI et interface MLflow : lancement manuel (pas de cron)
         api_flow.to_deployment(
             name="ml-pipeline-api", tags=["api", "mlops"]
         ),
-        # Interface MLflow : lancement manuel uniquement (pas de cron)
         mlflow_flow.to_deployment(
             name="ml-pipeline-mlflow", tags=["mlflow", "mlops"]
+        ),
+        # Livraison continue Docker : build, push et lancement du conteneur
+        cd_flow.to_deployment(
+            name="ml-pipeline-cd", tags=["docker", "cd", "mlops"]
         ),
     )

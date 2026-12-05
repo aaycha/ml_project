@@ -1,0 +1,29 @@
+services:
+  api:
+    image: aychaawini/aycha_awini_4das10_mlops:latest
+    container_name: mlops_api
+    ports:
+      - "8000:8000"
+
+  ui:
+    build: ./ui
+    image: aychaawini/aycha_awini_4das10_mlops_ui:latest
+    container_name: mlops_ui
+    environment:
+      - API_URL=http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+
+  mlflow:
+    build: ./mlflow_server
+    image: aychaawini/aycha_awini_4das10_mlops_mlflow:latest
+    container_name: mlops_mlflow
+    ports:
+      - "5000:5000"
+    volumes:
+      - mlflow_data:/mlflow
+
+volumes:
+  mlflow_data:

@@ -1,4 +1,4 @@
-"""Pipeline Prefect - Ateliers 3, 4 et 5 (MLOps).
+"""Pipeline Prefect - Ateliers 3 à 6 (MLOps).
 
 Utilisation :
     python pipeline_prefect.py --flow all
@@ -8,6 +8,7 @@ Utilisation :
     python pipeline_prefect.py --flow install
     python pipeline_prefect.py --flow api
     python pipeline_prefect.py --flow mlflow
+    python pipeline_prefect.py --flow cd
 """
 
 import argparse
@@ -28,6 +29,12 @@ from model_pipeline import (
 
 DEFAULT_DATA = "diabetic_data.csv"
 DEFAULT_MODEL = "modele_adaboost_diabete.pkl"
+
+# ----- Configuration Docker (Atelier 6) -----
+DOCKER_IMAGE = "aycha_awini_4das10_mlops"
+DOCKER_USER = "aychaawini"
+DOCKER_CONTAINER = "mlops_api"
+DOCKER_PORT = 8000
 
 # On ne scanne QUE les fichiers du projet (sinon l'analyse est très lente).
 PROJECT_FILES = ["model_pipeline.py", "main.py", "pipeline_prefect.py"]
@@ -196,6 +203,43 @@ def launch_mlflow_ui(host: str = "0.0.0.0", port: int = 5000):
     subprocess.run(cmd, check=False)
 
 
+# ------------------------------- TASKS (Docker) -------------------------------
+@task(name="Docker : construire l'image")
+def docker_build():
+    if not Path(DEFAULT_MODEL).is_file():
+        raise FileNotFoundError(
+            f"{DEFAULT_MODEL} introuvable : lancez d'abord le flow train."
+        )
+    _run(["docker", "build", "-t", DOCKER_IMAGE, "."])
+
+
+@task(name="Docker : pousser l'image sur Docker Hub")
+def docker_push():
+    # Nécessite d'avoir fait « docker login » une fois.
+    remote = f"{DOCKER_USER}/{DOCKER_IMAGE}:latest"
+    _run(["docker", "tag", DOCKER_IMAGE, remote])
+    _run(["docker", "push", remote])
+
+
+@task(name="Docker : lancer le conteneur")
+def docker_run():
+    # On supprime l'ancien conteneur s'il existe, puis on relance.
+    _run(["docker", "rm", "-f", DOCKER_CONTAINER], strict=False)
+    _run(
+        [
+            "docker",
+            "run",
+            "-d",
+            "--name",
+            DOCKER_CONTAINER,
+            "-p",
+            f"{DOCKER_PORT}:8000",
+            DOCKER_IMAGE,
+        ]
+    )
+    get_run_logger().info("API conteneurisée : http://127.0.0.1:%s/docs", DOCKER_PORT)
+
+
 # ------------------------------- FLOWS -------------------------------
 @flow(name="install")
 def install_flow():
@@ -256,6 +300,14 @@ def mlflow_flow():
     launch_mlflow_ui()
 
 
+@flow(name="cd")
+def cd_flow():
+    """Livraison continue : construire, publier et lancer l'image Docker."""
+    docker_build()
+    docker_push()
+    docker_run()
+
+
 # ------------------------------- SCRIPT -------------------------------
 FLOWS = {
     "all": all_flow,
@@ -266,6 +318,7 @@ FLOWS = {
     "install": install_flow,
     "api": api_flow,
     "mlflow": mlflow_flow,
+    "cd": cd_flow,
 }
 
 

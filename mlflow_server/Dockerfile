@@ -1,0 +1,10 @@
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1
+RUN pip install --no-cache-dir mlflow==3.18.0
+
+# Base SQLite (métriques) et artefacts (modèles) dans un volume
+VOLUME /mlflow
+EXPOSE 5000
+
+CMD ["mlflow", "server", "--host", "0.0.0.0", "--port", "5000", "--backend-store-uri", "sqlite:////mlflow/mlflow.db", "--artifacts-destination", "/mlflow/artifacts"]

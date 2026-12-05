@@ -12,3 +12,7 @@ mlartifacts/
 mlflow.db
 mlruns/
 mlartifacts/
+*.bak
+prefect.log
+worker.log
+mlflow.log
